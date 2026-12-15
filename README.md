@@ -139,13 +139,13 @@ and commit the file. The factory's own CI runs it as the `gate-baseline` job.
 | Path | What it is |
 |---|---|
 | `harness/biome.rules.ts` | Source of the shared Biome config. `bun run build:biome` writes `biome.shared.json`. |
-| `harness/grit/` | Grit plugins: no `throw`/`await` in cores, one parameter per declared function, no `.json() as T`. |
+| `harness/grit/` | Grit plugins: no `throw`/`await`/randomness in cores, one parameter per declared function, no `.json() as T`, no banned global reached through `globalThis`. |
 | `harness/canon.md` | The rules every agent loads. `axioms sync` copies them into a project's AGENTS.md. |
 | `harness/notes.md` | The Agent Note rules. `axioms sync` copies them to a project's `.agents/notes/README.md`; `axioms notes` enforces them. |
 | `harness/github.rules.json` | The default branch's GitHub ruleset. `axioms rules --apply` writes it to the repo via `gh api`; `axioms doctor` fails when the live rules or auto-merge drift. |
 | `harness/skills/` | Agent skills. `axioms sync` copies the directory into a project's `.claude/skills/`; `axioms doctor` fails on drift. Ships `tdd`, `peer-review` and `pull-request`. |
 | `harness/claude.settings.json` | Source of a project's `.claude/settings.json`: a Claude Code permission allowlist for the project's own gate commands, nothing broader. |
-| `harness/lefthook.yml` | Git hooks: format and the notes gate on commit, conventional commit messages, `axioms check` on push. |
+| `harness/lefthook.yml` | Git hooks: secret scan, format and the notes gate on commit, conventional commit messages, `axioms check`, the CI dry run and e2e on push. |
 | `cli/` | The `axioms` command. Pure logic in `*.core.ts`, file and process work in `commands/`. |
 | `template/` | The app: Hono + Effect on Cloudflare Workers, D1, Vite + React + TanStack served as assets. |
 | `tests/rules.test.ts` | Lints fixtures through the shared config and checks each rule fires where it should. |
@@ -154,7 +154,7 @@ and commit the file. The factory's own CI runs it as the `gate-baseline` job.
 
 ## How a project uses it
 
-A project depends on `@pierre-mike/axioms`, pinned to a release tag (`github:Pierre-Mike/factory#v0.12.0`), and owns only its app code:
+A project depends on `@pierre-mike/axioms`, pinned to a release tag (`github:Pierre-Mike/factory#v0.16.0`), and owns only its app code:
 
 - `biome.json` extends `@pierre-mike/axioms/biome` and may not add rules (`axioms doctor` checks).
 - `lefthook.yml` extends the harness hooks.
