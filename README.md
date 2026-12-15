@@ -134,6 +134,83 @@ skipped or fail, and warns when either secret is missing on GitHub.
 `gate-baseline.json`. A drop fails. After adding checks on purpose, run `axioms baseline --update`
 and commit the file. The factory's own CI runs it as the `gate-baseline` job.
 
+## How the code is shaped
+
+An AI writes code we can trust when every piece is easy to check and every change stays small.
+Two well-known ideas give us that, and the factory makes both mandatory: a tool checks them on
+every commit. `harness/canon.md` has the exact rules.
+
+### Idea 1: separate deciding from doing
+
+Most bugs live in decisions: is this order valid, what does it cost, who may see it. We keep those
+decisions away from databases, clocks and networks, so every request runs in three steps.
+
+```mermaid
+flowchart LR
+    req(["a request arrives"]) --> gather["<b>Gather</b><br/>read what the decision needs:<br/>the request, saved data, the time"]
+    gather -->|facts in| decide["<b>Decide</b><br/>pure logic: the same facts<br/>always give the same answer"]
+    decide -->|answer out| act["<b>Act</b><br/>save the result,<br/>send the reply"]
+    act --> reply(["a reply goes back"])
+    gather <-.-> socket["<b>Sockets</b><br/>the real database in production,<br/>a fake one in tests"]
+    act <-.-> socket
+
+    classDef pure fill:#fff3bf,stroke:#f08c00,color:#1a1a1a
+    classDef world fill:#e5dbff,stroke:#7048e8,color:#1a1a1a
+    class decide pure
+    class gather,act,socket world
+```
+
+Think of a judge and a clerk. The clerk fetches the files, the judge rules using only what is on
+the desk, and the clerk files the verdict. The judge never leaves the room, so you can test the
+judge with any pile of papers. For an AI, that means its decisions are checked with a table of
+examples, in milliseconds, with the same result on every run.
+
+The outside world plugs in through sockets. The code asks for "a database", not a specific
+product, so production plugs in the real one and tests plug in a fake. This idea is known as
+functional core, imperative shell, or ports and adapters.
+
+### Idea 2: organize by feature, not by kind of file
+
+Most projects sort code by technical role, so one feature ends up spread across the whole project.
+We give each feature its own folder instead.
+
+```mermaid
+flowchart LR
+    subgraph layered["Sorted by kind: one change, three folders"]
+        direction TB
+        c["controllers/<br/>orders, billing, users"] --- s["services/<br/>orders, billing, users"] --- d["database/<br/>orders, billing, users"]
+    end
+    subgraph sliced["Sorted by feature: one change, one folder"]
+        direction TB
+        o["<b>orders/</b><br/>route, logic, data, tests"]
+        b["<b>billing/</b><br/>route, logic, data, tests"]
+        b -->|through its front door only| o
+    end
+    layered -->|we cut this way instead| sliced
+
+    classDef old fill:#ffe3e3,stroke:#e03131,color:#1a1a1a
+    classDef slice fill:#d0ebff,stroke:#1c7ed6,color:#1a1a1a
+    class c,s,d old
+    class o,b slice
+```
+
+Think of meal kits. A kitchen sorted by kind keeps all the knives in one drawer and all the spices
+on one shelf. A meal kit puts everything for one dish in one box. Each feature folder is a box: it
+holds its own route, logic, data access and tests. Another feature reaches it only through one
+public file, its front door, so features stay independent and deleting a folder deletes the
+feature.
+
+For an AI, one task means one folder. It reads less and changes less, and its mistakes stay inside
+that folder. Two agents on two features don't collide, and a reviewer sees the whole change in one
+place. This idea is known as vertical slice architecture.
+
+### Why both, and why enforced
+
+The slice is the box each feature lives in, and the sandwich is how the code inside the box runs.
+Every feature has the same shape, so an AI that learned one feature knows them all. Teams usually
+treat these ideas as good advice that erodes over time. Here a lint rule or a gate checks each
+one, and a change that breaks them never merges.
+
 ## What is in here
 
 | Path | What it is |
