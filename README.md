@@ -231,7 +231,7 @@ one, and a change that breaks them never merges.
 
 ## How a project uses it
 
-A project depends on `@pierre-mike/axioms`, pinned to a release tag (`github:Pierre-Mike/factory#v0.16.0`), and owns only its app code:
+A project depends on `@pierre-mike/axioms`, pinned to a release tag (`github:Pierre-Mike/factory#v0.16.1`), and owns only its app code:
 
 - `biome.json` extends `@pierre-mike/axioms/biome` and may not add rules (`axioms doctor` checks).
 - `lefthook.yml` extends the harness hooks.
