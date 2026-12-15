@@ -16,7 +16,6 @@ import {
   DEPLOY_WORKFLOW,
   HARNESS_BIOME,
   HARNESS_LEFTHOOK,
-  harnessProfile,
 } from "../doctor.core"
 import { deployMode, renderDeployWorkflow } from "../new.core"
 import { NOTES_DIR } from "../notes.core"
@@ -30,12 +29,13 @@ import {
   TEMPLATE_DIR,
   toolPath,
 } from "../shell"
+import { projectProfile } from "./doctor"
 
 /** Write deploy.yml if the app project has none. Returns whether it did. */
 const addDeployWorkflow = async (root: string): Promise<boolean> => {
   const pkg = readJson(join(root, "package.json"))
   const path = join(root, DEPLOY_WORKFLOW)
-  if (harnessProfile(pkg) === "lite" || readText(path) !== null) return false
+  if (projectProfile(root) === "lite" || readText(path) !== null) return false
   const template =
     readText(join(TEMPLATE_DIR, DEPLOY_WORKFLOW)) ??
     fail(`the installed harness has no template/${DEPLOY_WORKFLOW}; reinstall it`)

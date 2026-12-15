@@ -56,6 +56,23 @@ const BUN_IMPORTS = {
 }
 
 /**
+ * Tests and `*.bun.ts` adapters get relaxed bans by their file name. Code that ships may not import
+ * them, so naming a module `x.test.ts` or `x.bun.ts` cannot carry Bun, fetch or a suppression into
+ * the worker. Tests, adapters and tooling may still import them.
+ */
+const RELAXED_MODULES = {
+  group: ["test", "spec", "bun"].flatMap((kind) => [
+    `**/*.${kind}`,
+    `**/*.${kind}.ts`,
+    `**/*.${kind}.tsx`,
+    `./*.${kind}`,
+    `../**/*.${kind}`,
+  ]),
+  message:
+    "Shipped code must not import a test or a *.bun.ts adapter: their file names relax the bans. Pass the adapter in from a test or from tooling.",
+}
+
+/**
  * A slice's internal files, by suffix. `../**` matches every path that leaves the slice folder,
  * however it is spelled (`../other/other.core`, `../../features/other/other.core`), and `./../**`
  * the same path with a leading `./`. Doors (`*.door`) stay importable.
@@ -157,7 +174,7 @@ const sharedConfig = (pluginDir: string) => {
         style: {
           useConst: "error",
           ...globals(BASE_GLOBALS),
-          ...imports({ paths: APP_PATHS, patterns: [BUN_IMPORTS] }),
+          ...imports({ paths: APP_PATHS, patterns: [BUN_IMPORTS, RELAXED_MODULES] }),
         },
       },
     },
@@ -173,7 +190,9 @@ const sharedConfig = (pluginDir: string) => {
       },
       {
         includes: ["**/features/**", "!**/*.core.ts", "!**/*.core.tsx"],
-        ...style(imports({ paths: APP_PATHS, patterns: [BUN_IMPORTS, CROSS_SLICE] })),
+        ...style(
+          imports({ paths: APP_PATHS, patterns: [BUN_IMPORTS, RELAXED_MODULES, CROSS_SLICE] }),
+        ),
       },
       {
         includes: ["**/*.core.ts", "**/*.core.tsx"],
@@ -186,7 +205,13 @@ const sharedConfig = (pluginDir: string) => {
           ...globals(CORE_GLOBALS),
           ...imports({
             paths: { ...APP_PATHS, ...CORE_PATHS, ...EFFECT_RUNTIME },
-            patterns: [BUN_IMPORTS, CROSS_SLICE, EFFECT_RUNTIME_SUBPATHS, ...CORE_IMPORT_PATTERNS],
+            patterns: [
+              BUN_IMPORTS,
+              RELAXED_MODULES,
+              CROSS_SLICE,
+              EFFECT_RUNTIME_SUBPATHS,
+              ...CORE_IMPORT_PATTERNS,
+            ],
           }),
         }),
       },

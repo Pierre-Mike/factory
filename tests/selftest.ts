@@ -5,7 +5,7 @@
  * side by side. If this passes, `axioms new` hands out a project that is green from its first
  * commit, and `axioms slice` keeps it green.
  */
-import { mkdtempSync, readdirSync, rmSync } from "node:fs"
+import { mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { PKG_ROOT } from "../cli/shell"
@@ -181,6 +181,54 @@ await step({
   expectOutput: ["lefthook.yml redefines the pre-push `e2e` job"],
 })
 await Bun.write(hooksFile, hooksText)
+
+// Bypasses that took one line: the lite marker on an app, a file in a folder every gate skips,
+// and a gate step with an `exit 0` before the gate. Each must fail the doctor by name.
+const pkgFile = join(app, "package.json")
+const pkgText = await Bun.file(pkgFile).text()
+const pkgJson: unknown = JSON.parse(pkgText)
+await Bun.write(
+  pkgFile,
+  JSON.stringify({ ...(pkgJson as object), axioms: { profile: "lite" } }, null, 2),
+)
+await step({
+  name: "doctor fails on the lite marker in an app project",
+  cmd: ["bun", cli, "doctor"],
+  cwd: app,
+  expectFailure: true,
+  expectOutput: ['sets "axioms": { "profile": "lite" }, but this is an app project'],
+})
+await Bun.write(pkgFile, pkgText)
+const hidden = join("apps", "server", "src", "dist", "hidden.ts")
+mkdirSync(join(app, "apps", "server", "src", "dist"), { recursive: true })
+await Bun.write(join(app, hidden), "// @ts-ignore\nexport const x: number = 'a'\n")
+Bun.spawnSync(["git", "add", "-f", hidden], { cwd: app })
+await step({
+  name: "doctor fails on a committed file in a dist/ folder",
+  cmd: ["bun", cli, "doctor"],
+  cwd: app,
+  expectFailure: true,
+  expectOutput: [
+    `sit in a folder every gate skips (dist/, node_modules/ or .wrangler/): ${hidden}`,
+  ],
+})
+Bun.spawnSync(["git", "rm", "-q", "--cached", "-f", hidden], { cwd: app })
+rmSync(join(app, "apps", "server", "src", "dist"), { recursive: true })
+await Bun.write(
+  ciFile,
+  ciText.replace(
+    "      - run: bunx axioms check\n",
+    "      - run: |\n          exit 0\n          bunx axioms check\n",
+  ),
+)
+await step({
+  name: "doctor fails when a CI gate step exits before the gate",
+  cmd: ["bun", cli, "doctor"],
+  cwd: app,
+  expectFailure: true,
+  expectOutput: ["ci.yml never runs `axioms check`"],
+})
+await Bun.write(ciFile, ciText)
 
 // A formatting-only change: check names the file and the fix command, never Biome's diff (issue
 // #10). The lint section must stay a few lines; Biome's diff of this one file is 62 lines (29 KB

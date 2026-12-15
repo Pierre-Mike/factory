@@ -4,6 +4,7 @@ import { join } from "node:path"
 import ts from "typescript"
 import {
   type Advisory,
+  APP_SHAPE_FILES,
   CLAUDE_SETTINGS,
   CLAUDE_SKILLS_DIR,
   checkDeploySecrets,
@@ -12,7 +13,9 @@ import {
   deployEnvironments,
   deploySecretNames,
   doctorReport,
+  effectiveProfile,
   type Finding,
+  type HarnessProfile,
   HTTP_BOUNDARY,
   isRecord,
   parseAllowlistedTags,
@@ -73,6 +76,25 @@ const effectRanges = (input: {
       return typeof range === "string" ? [{ workspace, range }] : []
     })
   })
+
+/** Whether the project has the files only an app generated from the template has. */
+export const isAppShaped = (root: string): boolean =>
+  APP_SHAPE_FILES.every((path) => existsSync(join(root, path)))
+
+/** The profile the gates apply: an app project is an app, whatever package.json says. */
+export const projectProfile = (root: string): HarnessProfile =>
+  effectiveProfile({ pkg: readJson(join(root, "package.json")), appShaped: isAppShaped(root) })
+
+/** Every tracked file, plus untracked ones .gitignore does not exclude: what a commit can carry. */
+const repoFiles = (root: string): string[] =>
+  Bun.spawnSync(["git", "ls-files", "--cached", "--others", "--exclude-standard"], {
+    cwd: root,
+    stdout: "pipe",
+    stderr: "pipe",
+  })
+    .stdout.toString()
+    .split("\n")
+    .filter((path) => path !== "")
 
 /** Biome configs below the root, tracked or not, skipping what .gitignore excludes. */
 const nestedBiomeConfigs = (root: string): string[] => {
@@ -150,6 +172,8 @@ export const readDoctorInput = async (root: string): Promise<DoctorInput> => {
     smokeFiles: listDir(join(server, "smoke")),
     allowlistedTags: parseAllowlistedTags(readText(join(server, "src", HTTP_BOUNDARY)) ?? ""),
     serverSources: await serverSources(join(server, "src")),
+    appShaped: isAppShaped(root),
+    repoFiles: repoFiles(root),
     allowLocalHarness: process.env.AXIOMS_ALLOW_LOCAL_HARNESS === "1",
     harnessVersion: harnessVersion(),
     effectRanges: effectRanges({ root, workspaces: [".", ...workspaceDirs({ root, pkg })] }),

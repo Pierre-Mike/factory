@@ -11,6 +11,7 @@ import {
   deployEnvironments,
   deploySecretNames,
   doctorReport,
+  effectiveProfile,
   HARNESS_BIOME,
   HARNESS_LEFTHOOK,
   HARNESS_PACKAGE,
@@ -44,9 +45,14 @@ const HEALTHY_JOBS = {
       { run: "bunx axioms smoke" },
       { run: "bunx axioms deploy --dry-run" },
       { run: "bunx axioms lint-workflows" },
-      { run: "bunx axioms secret-scan" },
       { run: "bunx axioms pr-body" },
       { run: "bunx axioms e2e" },
+    ],
+  },
+  scan: {
+    steps: [
+      { uses: `actions/checkout@${SHA}`, with: { "persist-credentials": false, "fetch-depth": 0 } },
+      { run: "bunx axioms secret-scan" },
     ],
   },
 }
@@ -101,6 +107,8 @@ const healthy: DoctorInput = {
     },
     { path: "platform/http.ts", text: HTTP_SOURCE },
   ],
+  appShaped: true,
+  repoFiles: ["package.json", "apps/server/src/api.ts", "apps/server/wrangler.jsonc"],
   allowLocalHarness: false,
   harnessVersion: "0.7.0",
   effectRanges: [
@@ -340,8 +348,46 @@ describe("runDoctor", () => {
       ).toEqual(["ci", "ci", "ci", "ci", "ci", "ci"])
     })
 
-    it("accepts the gate inside a multi-line run, with or without bunx", () => {
-      expect(withSteps([{ run: "bun install\naxioms check\n" }])).toEqual([])
+    it("accepts the gate as the whole run, with or without bunx", () => {
+      expect(withSteps([{ run: "axioms check\n" }])).toEqual([])
+      expect(withSteps([{ run: "bun x axioms check" }])).toEqual([])
+    })
+
+    it("does not count a gate that shares its run with another line", () => {
+      expect(withSteps([{ run: "bun install\naxioms check\n" }])).toEqual(["ci"])
+      expect(withSteps([{ run: "exit 0\nbunx axioms check" }])).toEqual(["ci"])
+      expect(withSteps([{ run: "if false; then\n  bunx axioms check\nfi" }])).toEqual(["ci"])
+    })
+
+    it("does not count a gate run through another shell or in another folder", () => {
+      expect(withSteps([{ run: "bunx axioms check", shell: "true {0}" }])).toEqual(["ci"])
+      expect(withSteps([{ run: "bunx axioms check", "working-directory": "/tmp" }])).toEqual(["ci"])
+      const viaJob = {
+        defaults: { run: { shell: "true {0}" } },
+        steps: [{ run: "bunx axioms check" }],
+      }
+      expect(
+        rules({ ...healthy, ciWorkflow: { jobs: { ...HEALTHY_JOBS, check: viaJob } } }),
+      ).toEqual(["ci"])
+      const viaWorkflow = {
+        defaults: { run: { "working-directory": "empty" } },
+        jobs: HEALTHY_JOBS,
+      }
+      expect(rules({ ...healthy, ciWorkflow: viaWorkflow })).toEqual(Array(7).fill("ci"))
+    })
+
+    it("flags a secret-scan job that checks out a single commit", () => {
+      const shallow = {
+        jobs: {
+          ...HEALTHY_JOBS,
+          scan: {
+            steps: [{ uses: `actions/checkout@${SHA}` }, { run: "bunx axioms secret-scan" }],
+          },
+        },
+      }
+      expect(runDoctor({ ...healthy, ciWorkflow: shallow }).map((f) => f.problem)).toEqual([
+        "the secret-scan job checks out one commit, so gitleaks never sees the rest of the history",
+      ])
     })
 
     it("does not count a gate mentioned in a comment, an echo or a name", () => {
@@ -524,6 +570,8 @@ describe("lite profile (axioms adopt)", () => {
     allowlistedTags: [],
     serverSources: [],
     effectRanges: [{ workspace: ".", range: "^3.12.0" }],
+    appShaped: false,
+    repoFiles: ["package.json", "src/index.ts"],
   }
 
   it("reads the profile from package.json and defaults to app", () => {
@@ -588,6 +636,41 @@ describe("lite profile (axioms adopt)", () => {
       "actions/checkout@v6",
     )
     expect(rules({ ...lite, ciWorkflow: Bun.YAML.parse(unpinned) })).toEqual(["ci"])
+  })
+})
+
+describe("the lite marker on an app project", () => {
+  const marked = { ...(healthy.pkg as object), axioms: { profile: "lite" } }
+
+  it("fails, and still runs every app check", () => {
+    expect(rules({ ...healthy, pkg: marked })).toEqual(["profile"])
+    expect(rules({ ...healthy, pkg: marked, deployWorkflow: null })).toEqual(["profile", "deploy"])
+    expect(rules({ ...healthy, pkg: marked, smokeFiles: [] })).toEqual(["profile", "smoke"])
+  })
+
+  it("decides the profile from the files first, then package.json", () => {
+    expect(effectiveProfile({ pkg: marked, appShaped: true })).toBe("app")
+    expect(effectiveProfile({ pkg: marked, appShaped: false })).toBe("lite")
+    expect(effectiveProfile({ pkg: {}, appShaped: false })).toBe("app")
+  })
+})
+
+describe("folders every gate skips", () => {
+  it("flags a file in dist/, node_modules/ or .wrangler/ at any depth", () => {
+    for (const path of [
+      "apps/server/src/dist/evil.ts",
+      "dist/index.js",
+      "apps/web/dist/assets/a.js",
+      "src/node_modules/x/index.ts",
+      "apps/server/.wrangler/state/x.ts",
+    ]) {
+      expect(rules({ ...healthy, repoFiles: [...healthy.repoFiles, path] })).toEqual(["files"])
+    }
+  })
+
+  it("leaves names that only contain those words alone", () => {
+    const repoFiles = [...healthy.repoFiles, "src/features/distance/distance.core.ts", "dist.md"]
+    expect(rules({ ...healthy, repoFiles })).toEqual([])
   })
 })
 
@@ -688,7 +771,15 @@ describe("deploy.yml", () => {
 
   it("does not ask an adopted (lite) repo for a deploy workflow", () => {
     const litePkg = { ...(healthy.pkg as object), axioms: { profile: "lite" } }
-    expect(rules({ ...healthy, pkg: litePkg, deployWorkflow: null })).not.toContain("deploy")
+    expect(
+      rules({ ...healthy, appShaped: false, pkg: litePkg, deployWorkflow: null }),
+    ).not.toContain("deploy")
+  })
+
+  it("does not count a deploy step run through another shell", () => {
+    expect(
+      rules({ ...healthy, deployWorkflow: withStep({ change: { shell: "true {0}" } }) }),
+    ).toEqual(["deploy"])
   })
 })
 

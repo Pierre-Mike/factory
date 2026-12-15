@@ -57,6 +57,26 @@
               {
                 "group": ["bun", "bun:*"],
                 "message": "Bun is the dev toolchain, not the runtime. Bun APIs are allowed only in *.bun.ts adapters, tests, and tooling."
+              },
+              {
+                "group": [
+                  "**/*.test",
+                  "**/*.test.ts",
+                  "**/*.test.tsx",
+                  "./*.test",
+                  "../**/*.test",
+                  "**/*.spec",
+                  "**/*.spec.ts",
+                  "**/*.spec.tsx",
+                  "./*.spec",
+                  "../**/*.spec",
+                  "**/*.bun",
+                  "**/*.bun.ts",
+                  "**/*.bun.tsx",
+                  "./*.bun",
+                  "../**/*.bun"
+                ],
+                "message": "Shipped code must not import a test or a *.bun.ts adapter: their file names relax the bans. Pass the adapter in from a test or from tooling."
               }
             ]
           }
@@ -103,6 +123,26 @@
                   {
                     "group": ["bun", "bun:*"],
                     "message": "Bun is the dev toolchain, not the runtime. Bun APIs are allowed only in *.bun.ts adapters, tests, and tooling."
+                  },
+                  {
+                    "group": [
+                      "**/*.test",
+                      "**/*.test.ts",
+                      "**/*.test.tsx",
+                      "./*.test",
+                      "../**/*.test",
+                      "**/*.spec",
+                      "**/*.spec.ts",
+                      "**/*.spec.tsx",
+                      "./*.spec",
+                      "../**/*.spec",
+                      "**/*.bun",
+                      "**/*.bun.ts",
+                      "**/*.bun.tsx",
+                      "./*.bun",
+                      "../**/*.bun"
+                    ],
+                    "message": "Shipped code must not import a test or a *.bun.ts adapter: their file names relax the bans. Pass the adapter in from a test or from tooling."
                   },
                   {
                     "group": [
@@ -181,6 +221,26 @@
                   {
                     "group": ["bun", "bun:*"],
                     "message": "Bun is the dev toolchain, not the runtime. Bun APIs are allowed only in *.bun.ts adapters, tests, and tooling."
+                  },
+                  {
+                    "group": [
+                      "**/*.test",
+                      "**/*.test.ts",
+                      "**/*.test.tsx",
+                      "./*.test",
+                      "../**/*.test",
+                      "**/*.spec",
+                      "**/*.spec.ts",
+                      "**/*.spec.tsx",
+                      "./*.spec",
+                      "../**/*.spec",
+                      "**/*.bun",
+                      "**/*.bun.ts",
+                      "**/*.bun.tsx",
+                      "./*.bun",
+                      "../**/*.bun"
+                    ],
+                    "message": "Shipped code must not import a test or a *.bun.ts adapter: their file names relax the bans. Pass the adapter in from a test or from tooling."
                   },
                   {
                     "group": [

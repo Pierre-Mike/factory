@@ -1,0 +1,7 @@
+# The config `axioms secret-scan` passes to gitleaks with --config, so a repo's own .gitleaks.toml
+# (which gitleaks would otherwise load) cannot allowlist paths or drop rules. It is gitleaks's
+# default rule set, unchanged. Silence a false positive by fingerprint in .gitleaksignore.
+title = "axioms"
+
+[extend]
+useDefault = true

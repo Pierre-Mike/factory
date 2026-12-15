@@ -68,6 +68,10 @@ export interface DoctorInput {
   readonly serverSources: ReadonlyArray<{ readonly path: string; readonly text: string }>
   /** The `effect` version range each workspace declares, e.g. `{ workspace: "shared", range: "^4.0.4" }`. */
   readonly effectRanges: ReadonlyArray<{ readonly workspace: string; readonly range: string }>
+  /** Whether every file in APP_SHAPE_FILES exists. */
+  readonly appShaped: boolean
+  /** Every file git tracks, plus untracked ones .gitignore does not exclude (paths from the root). */
+  readonly repoFiles: ReadonlyArray<string>
   /** Set by the factory's own self-test (AXIOMS_ALLOW_LOCAL_HARNESS=1), which tests an unreleased harness. */
   readonly allowLocalHarness: boolean
   /** The installed harness version, so a remedy can name the exact release to pin. */
@@ -90,8 +94,57 @@ const field = (input: { readonly value: unknown; readonly key: string }): unknow
  */
 export type HarnessProfile = "app" | "lite"
 
+/** The profile package.json declares. Use `effectiveProfile` to decide which checks run. */
 export const harnessProfile = (pkg: unknown): HarnessProfile =>
   field({ value: field({ value: pkg, key: "axioms" }), key: "profile" }) === "lite" ? "lite" : "app"
+
+/**
+ * Files only a project generated from the app template has. The app cannot run without them, so
+ * an agent cannot delete them to look lite. A repo that has both gets every check, whatever
+ * package.json says: the lite marker skips gates, so it must not be one line away from an app.
+ */
+export const APP_SHAPE_FILES: ReadonlyArray<string> = [
+  "apps/server/src/api.ts",
+  "apps/server/wrangler.jsonc",
+]
+
+export const effectiveProfile = (input: {
+  readonly pkg: unknown
+  readonly appShaped: boolean
+}): HarnessProfile => (input.appShaped ? "app" : harnessProfile(input.pkg))
+
+const checkProfile = (input: DoctorInput): Finding[] =>
+  input.appShaped && harnessProfile(input.pkg) === "lite"
+    ? [
+        {
+          rule: "profile",
+          problem: `package.json sets "axioms": { "profile": "lite" }, but this is an app project (${APP_SHAPE_FILES.join(", ")}), so every app check still runs`,
+          remedy:
+            'remove "profile" from "axioms" in package.json; lite is for repos `axioms adopt` brought in',
+        },
+      ]
+    : []
+
+/**
+ * Folders every gate skips: Biome, the suppression and co-location scans. Build output and
+ * dependencies are never committed, so a file in one of them is code that no gate reads, at any
+ * depth (`src/dist/x.ts` too).
+ */
+const SKIPPED_FOLDER = /(^|\/)(dist|node_modules|\.wrangler)\//
+
+const checkSkippedFolders = (files: ReadonlyArray<string>): Finding[] => {
+  const hidden = files.filter((path) => SKIPPED_FOLDER.test(path))
+  return hidden.length === 0
+    ? []
+    : [
+        {
+          rule: "files",
+          problem: `${hidden.length} file(s) in the repository sit in a folder every gate skips (dist/, node_modules/ or .wrangler/): ${hidden.slice(0, 3).join(", ")}${hidden.length > 3 ? ", ..." : ""}`,
+          remedy:
+            "move source code out of those folders; for build output, `git rm -r --cached <folder>` and keep it in .gitignore",
+        },
+      ]
+}
 
 const strings = (value: unknown): string[] =>
   Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : []
@@ -291,6 +344,7 @@ const SSH_SPEC = /^git\+ssh:\/\/git@github\.com\/Pierre-Mike\/factory\b/
 
 const checkPackage = (input: {
   readonly pkg: unknown
+  readonly profile: HarnessProfile
   readonly allowLocalHarness: boolean
   readonly harnessVersion: string
 }): Finding[] => {
@@ -320,7 +374,7 @@ const checkPackage = (input: {
   }
   const scripts = field({ value: input.pkg, key: "scripts" })
   const required: ReadonlyArray<readonly [string, string]> =
-    harnessProfile(input.pkg) === "lite"
+    input.profile === "lite"
       ? [["check", "axioms check"]]
       : [
           ["check", "axioms check"],
@@ -435,12 +489,78 @@ const PINNED_USES = /^([^\s@]+@[0-9a-f]{40}|\.\/.*)$/
 const optional = (node: Record<string, unknown>) =>
   node.if !== undefined || (node["continue-on-error"] ?? false) !== false
 
-/** A `run:` line that is exactly the gate, so `|| true` or an `echo` does not count. */
-const runsGate = (input: { readonly run: string; readonly gate: string }) =>
-  input.run
+/**
+ * A `shell:` can be any program (`shell: "true {0}"` never runs the script) and a
+ * `working-directory:` can point at a folder with no project in it, so a step that sets either,
+ * itself or through `defaults.run` on its job or workflow, does not count as a gate.
+ */
+const redirects = (run: unknown) =>
+  field({ value: run, key: "shell" }) !== undefined ||
+  field({ value: run, key: "working-directory" }) !== undefined
+
+const redirectsByDefault = (node: unknown) =>
+  redirects(field({ value: field({ value: node, key: "defaults" }), key: "run" }))
+
+/**
+ * A `run:` that is the gate and nothing else. Any other line could end the step first
+ * (`exit 0`) or wrap the gate in a branch that never runs, and `|| true` swallows its failure.
+ */
+const runsGate = (input: { readonly run: string; readonly gate: string }) => {
+  const lines = input.run
     .split("\n")
-    .map((line) => line.trim().replace(/^(bunx|bun x)\s+/, ""))
-    .includes(`axioms ${input.gate}`)
+    .map((line) => line.trim())
+    .filter((line) => line !== "")
+  return lines.length === 1 && lines[0]?.replace(/^(bunx|bun x)\s+/, "") === `axioms ${input.gate}`
+}
+
+/** The steps of a workflow that must run and pass as written. */
+const mustPassSteps = (workflow: unknown) => {
+  const jobsField = field({ value: workflow, key: "jobs" })
+  const jobs = isRecord(jobsField) ? Object.values(jobsField).filter(isRecord) : []
+  const workflowRedirects = redirectsByDefault(workflow)
+  return jobs.flatMap((job) =>
+    (Array.isArray(job.steps) ? job.steps : []).filter(isRecord).map((step) => ({
+      job,
+      step,
+      counts:
+        !workflowRedirects &&
+        !optional(job) &&
+        !redirectsByDefault(job) &&
+        !optional(step) &&
+        !redirects(step),
+    })),
+  )
+}
+
+const runsAsGate = (input: { readonly workflow: unknown; readonly gate: string }) =>
+  mustPassSteps(input.workflow).some(
+    ({ step, counts }) =>
+      counts && typeof step.run === "string" && runsGate({ run: step.run, gate: input.gate }),
+  )
+
+/**
+ * `axioms secret-scan` reads the committed history. actions/checkout fetches one commit by
+ * default, so the job that runs it must check out with `fetch-depth: 0`, or a secret added and
+ * removed again inside a PR is never scanned.
+ */
+const scansFullHistory = (ci: unknown) =>
+  mustPassSteps(ci).some(
+    ({ job, step, counts }) =>
+      counts &&
+      typeof step.run === "string" &&
+      runsGate({ run: step.run, gate: "secret-scan" }) &&
+      (Array.isArray(job.steps) ? job.steps : [])
+        .filter(isRecord)
+        .some(
+          (s) =>
+            typeof s.uses === "string" &&
+            s.uses.startsWith("actions/checkout@") &&
+            field({ value: s.with, key: "fetch-depth" }) === 0,
+        ),
+  )
+
+const gateRemedy = (gate: string) =>
+  `add a step \`run: bunx axioms ${gate}\` on its own, with no if:, continue-on-error:, shell: or working-directory:`
 
 const checkCi = (input: { readonly ci: unknown; readonly profile: HarnessProfile }): Finding[] => {
   const ci = input.ci
@@ -458,24 +578,22 @@ const checkCi = (input: { readonly ci: unknown; readonly profile: HarnessProfile
   }
   const jobsField = field({ value: ci, key: "jobs" })
   const jobs = isRecord(jobsField) ? Object.values(jobsField).filter(isRecord) : []
-  const steps = jobs.flatMap((job) =>
-    (Array.isArray(job.steps) ? job.steps : [])
-      .filter(isRecord)
-      .map((step) => ({ step, counts: !optional(job) && !optional(step) })),
-  )
+  const steps = mustPassSteps(ci)
   const findings: Finding[] = CI_GATES[input.profile]
-    .filter(
-      (gate) =>
-        !steps.some(
-          ({ step, counts }) =>
-            counts && typeof step.run === "string" && runsGate({ run: step.run, gate }),
-        ),
-    )
+    .filter((gate) => !runsAsGate({ workflow: ci, gate }))
     .map((gate) => ({
       rule: "ci",
       problem: `ci.yml never runs \`axioms ${gate}\` as a step that must pass`,
-      remedy: `add a step \`run: bunx axioms ${gate}\` with no if: or continue-on-error:`,
+      remedy: gateRemedy(gate),
     }))
+  if (runsAsGate({ workflow: ci, gate: "secret-scan" }) && !scansFullHistory(ci)) {
+    findings.push({
+      rule: "ci",
+      problem:
+        "the secret-scan job checks out one commit, so gitleaks never sees the rest of the history",
+      remedy: "set `fetch-depth: 0` under `with:` on that job's actions/checkout step",
+    })
+  }
   for (const [name, job] of isRecord(jobsField) ? Object.entries(jobsField) : []) {
     const jobSteps = isRecord(job) && Array.isArray(job.steps) ? job.steps.filter(isRecord) : []
     if (jobSteps.some((step) => step.id === HARNESS_ACCESS_ID)) {
@@ -566,15 +684,17 @@ const checkEffectMajor = (input: DoctorInput): Finding[] =>
     }))
 
 export const runDoctor = (input: DoctorInput): Finding[] => {
-  const profile = harnessProfile(input.pkg)
+  const profile = effectiveProfile({ pkg: input.pkg, appShaped: input.appShaped })
   const app = profile === "app"
   return [
+    ...checkProfile(input),
+    ...checkSkippedFolders(input.repoFiles),
     ...checkBiome({ biome: input.biome, nestedConfigs: input.nestedBiomeConfigs }),
     ...checkLefthook(input.lefthook),
     ...checkPrePush(input),
     ...checkAgentDocs(input),
     ...checkClaudeConfig(input),
-    ...checkPackage(input),
+    ...checkPackage({ ...input, profile }),
     ...(app ? checkTypecheckGraph(input) : []),
     ...(app ? checkTsconfigs(input.tsconfigs) : []),
     ...checkCi({ ci: input.ciWorkflow, profile }),
@@ -660,27 +780,13 @@ const checkDeploy = (input: {
       },
     ]
   }
-  const jobsField = field({ value: workflow, key: "jobs" })
-  const jobs = isRecord(jobsField) ? Object.values(jobsField).filter(isRecord) : []
-  const deploys = jobs.some(
-    (job) =>
-      !optional(job) &&
-      (Array.isArray(job.steps) ? job.steps : [])
-        .filter(isRecord)
-        .some(
-          (step) =>
-            !optional(step) &&
-            typeof step.run === "string" &&
-            runsGate({ run: step.run, gate: "deploy" }),
-        ),
-  )
-  const gate: Finding[] = deploys
+  const gate: Finding[] = runsAsGate({ workflow, gate: "deploy" })
     ? []
     : [
         {
           rule: "deploy",
           problem: "deploy.yml never runs `axioms deploy` as a step that must pass",
-          remedy: "add a step `run: bunx axioms deploy` with no if: or continue-on-error:",
+          remedy: gateRemedy("deploy"),
         },
       ]
   return [...gate, ...triggerFinding({ events: triggers(workflow), mode: input.mode })]
