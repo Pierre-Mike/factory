@@ -7,6 +7,8 @@ import {
   localUrl,
   migrationsCmd,
   parseDevArgs,
+  retryStart,
+  WRANGLER_ATTEMPTS,
   wranglerDevCmd,
 } from "./devserver.core"
 
@@ -120,5 +122,27 @@ describe("wrangler commands", () => {
 
   it("builds a loopback URL", () => {
     expect(localUrl(8801)).toBe("http://127.0.0.1:8801")
+  })
+})
+
+describe("retryStart", () => {
+  const taken =
+    "✘ [ERROR] Address already in use. Please check that you are not already running a server on this address or specify a different port with --port."
+
+  it("retries when wrangler exited because its port was taken", () => {
+    expect(retryStart({ attempt: 1, exited: true, output: taken })).toBe(true)
+  })
+
+  it("does not retry a worker that failed to boot for another reason", () => {
+    expect(retryStart({ attempt: 1, exited: true, output: "✘ [ERROR] Build failed" })).toBe(false)
+  })
+
+  it("does not retry a server that is still running but never answered", () => {
+    expect(retryStart({ attempt: 1, exited: false, output: taken })).toBe(false)
+  })
+
+  it("gives up after the last attempt", () => {
+    expect(retryStart({ attempt: WRANGLER_ATTEMPTS, exited: true, output: taken })).toBe(false)
+    expect(retryStart({ attempt: WRANGLER_ATTEMPTS - 1, exited: true, output: taken })).toBe(true)
   })
 })

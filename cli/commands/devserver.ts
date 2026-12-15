@@ -5,7 +5,13 @@
  * CLI stops every server it started before it exits. No command leaves a workerd running.
  */
 import type { Subprocess } from "bun"
-import { migrationsCmd, wranglerDevCmd } from "../devserver.core"
+import {
+  localUrl,
+  migrationsCmd,
+  retryStart,
+  WRANGLER_ATTEMPTS,
+  wranglerDevCmd,
+} from "../devserver.core"
 import { run, type Sink, teeStream } from "../shell"
 
 /** Keeps wrangler quiet and non-interactive. */
@@ -165,4 +171,55 @@ export const waitForHealth = async (input: {
     await Bun.sleep(500)
   }
   return false
+}
+
+/**
+ * Start `wrangler dev` for `smoke` or `e2e` and wait for /api/health. The ports are picked here,
+ * right before wrangler binds them: picked when the command starts, they sat released through the
+ * build and the migrations, long enough for another process to take one. When wrangler still
+ * loses its port, it is started again on fresh ports (see `retryStart`). The service comes back
+ * even when unhealthy, so the caller always has something to stop.
+ */
+export const startHealthyWrangler = async (input: {
+  /** Names the command in what is printed. */
+  readonly command: string
+  readonly server: string
+  readonly persistTo: string | undefined
+  readonly sink: Sink | undefined
+}): Promise<{ readonly service: Service; readonly url: string; readonly healthy: boolean }> => {
+  for (let attempt = 1; ; attempt += 1) {
+    const [port = 0, inspectorPort = 0] = freePorts(2)
+    const url = localUrl(port)
+    let output = ""
+    console.error(`wrangler dev on ${url}`)
+    const service = startWrangler({
+      server: input.server,
+      port,
+      inspectorPort,
+      persistTo: input.persistTo,
+      output: (text) => {
+        output += text
+        input.sink?.(text)
+      },
+    })
+    const proc = service.proc
+    if (await waitForHealth({ url, alive: () => proc.exitCode === null })) {
+      return { service, url, healthy: true }
+    }
+    const exited = proc.exitCode !== null
+    // Its output is complete only once the stream has closed, which it does after the exit.
+    if (exited) await service.log
+    if (!retryStart({ attempt, exited, output })) {
+      console.error(
+        exited
+          ? `✖ ${input.command}: wrangler dev exited (code ${proc.exitCode}) before /api/health answered`
+          : `✖ ${input.command}: /api/health never answered 200 within 60s`,
+      )
+      return { service, url, healthy: false }
+    }
+    await service.stop()
+    console.error(
+      `${input.command}: another process took the port, starting wrangler dev again (${attempt + 1}/${WRANGLER_ATTEMPTS})`,
+    )
+  }
 }
