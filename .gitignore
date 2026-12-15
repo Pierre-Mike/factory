@@ -5,3 +5,5 @@ dist
 .DS_Store
 .selftest
 .claude/worktrees
+.dev.vars
+.claude/settings.local.json

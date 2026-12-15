@@ -1,6 +1,6 @@
 /**
  * No suppression comments in app code. A `biome-ignore` switches off any lint rule, and
- * `@ts-expect-error`/`@ts-expect-error`/`@ts-nocheck` switch off the type checker, so one comment would
+ * `@ts-ignore`/`@ts-expect-error`/`@ts-nocheck` switch off the type checker, so one comment would
  * defeat a gate. Tests may still use them, and generated files are skipped. Pure: takes file
  * contents, returns one line per suppression found.
  */
