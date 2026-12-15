@@ -48,8 +48,9 @@ shared/                        # effect Schema contracts used by server and web
   plugins ban `throw`, the throwing `Schema.decodeSync`/`decodeUnknownSync` (use
   `decodeUnknownResult`), `await` and `Math.random()` there.
 - No `biome-ignore`, `@ts-ignore`, `@ts-expect-error` or `@ts-nocheck` outside tests. The
-  `suppressions` gate of `axioms check` fails on them. Fix the code, or change the rule in the
-  harness.
+  `suppressions` gate of `axioms check` fails on them in any comment, on any line of a block
+  comment. Only tests and the files tools write (`routeTree.gen.ts`, `worker-configuration.d.ts`)
+  are exempt; naming a file `*.gen.ts` is not. Fix the code, or change the rule in the harness.
 - Functions you declare take at most one parameter. Pass an options object for more.
 - No raw `fetch` and no `axios`. The web app calls the server through `hc<AppType>`. Only
   `*.io.ts` may call `fetch`, for external services.
@@ -57,6 +58,9 @@ shared/                        # effect Schema contracts used by server and web
   `Bun` are banned in app code. Bun APIs are allowed only in `*.bun.ts` adapters, tests and
   tooling. Tooling means `scripts/`, `smoke/` and
   `*.config.ts` outside `src/`: anything under `src/` ships, whatever its name.
+- Code that ships never imports a test or a `*.bun.ts` adapter: their file names relax the bans,
+  so Biome rejects `*.test`, `*.spec` and `*.bun` imports outside tests, adapters and tooling.
+  Tests pass an adapter in (`platform/test-app.bun.ts`).
 - A Grit plugin bans reaching any of these banned globals (`fetch`, `process`, `Bun`, and the core
   bans such as `Date` and `crypto`) through `globalThis`, `self` or `window`. Use the bare name, so
   the rules for the file's shape apply.
@@ -105,8 +109,11 @@ shared/                        # effect Schema contracts used by server and web
   refuses while placeholders remain in `wrangler.jsonc`.
 - No secret leaves the machine. The pre-commit hook runs gitleaks on the staged changes
   (`axioms secret-scan --staged`), and the `secret-scan` job on every PR scans the committed
-  history. A missing gitleaks fails the gate instead of skipping it (`brew install gitleaks`); a
-  false positive is silenced by fingerprint in `.gitleaksignore`, never by removing the hook.
+  history; `axioms doctor` fails when that job's checkout lacks `fetch-depth: 0`. A missing
+  gitleaks fails the gate instead of skipping it (`brew install gitleaks`). The rules come from
+  the harness (`harness/gitleaks.toml`, passed with `--config`), so a repo `.gitleaks.toml` is
+  ignored, and so are inline `gitleaks:allow` comments. A false positive is silenced by
+  fingerprint in `.gitleaksignore`, never by removing the hook.
 - A PR is opened with its body built from `.github/PULL_REQUEST_TEMPLATE.md`: what changed, why,
   the verification commands run, and the owning Agent Note. `gh pr create` does not auto-fill
   templates, so construct the body from the file. The `axioms pr-body` gate in CI fails a PR whose
@@ -125,7 +132,14 @@ shared/                        # effect Schema contracts used by server and web
   rules, extends anything besides the harness or narrows `files.includes`, when a nested Biome
   config exists, when a CI gate is missing, skippable or allowed to fail, and when a tsconfig
   stops extending the harness or sets a strict check (`strict`, `noUncheckedIndexedAccess` and
-  the rest) to `false`. Fix the type error instead.
+  the rest) to `false`. Fix the type error instead. A CI gate counts only as a step whose `run:`
+  is the gate command alone, with no `shell:` or `working-directory:` on the step, its job's or
+  the workflow's `defaults.run`.
+- Every gate skips `dist/`, `node_modules/` and `.wrangler/`, so `axioms doctor` fails when the
+  repository carries a file in one of them, at any depth (`src/dist/x.ts` too).
+- `"axioms": { "profile": "lite" }` is for repos `axioms adopt` brought in. On a project with
+  `apps/server/src/api.ts` and `apps/server/wrangler.jsonc`, the doctor fails on the marker and
+  runs every app check anyway, and `axioms e2e` still runs.
 - Branch protection is a file the harness owns: `harness/github.rules.json` requires a pull
   request before merge (so no direct pushes) but no approval, the ci.yml jobs as
   required status checks, linear history, and blocks force pushes and deletion of the default

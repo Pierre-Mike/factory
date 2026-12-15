@@ -9,10 +9,10 @@
 import { mkdtemp, readdir, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { harnessProfile } from "../doctor.core"
 import { BROWSER_INSTALL_CMD, E2E_DIR, e2eTestCmd, e2eTestFiles } from "../e2e.core"
-import { readJson, run } from "../shell"
+import { run } from "../shell"
 import { applyMigrations, type Service, startHealthyWrangler } from "./devserver"
+import { projectProfile } from "./doctor"
 import { failedNames, type Gate, type GateRun, runGates } from "./gates"
 
 const listTests = async (dir: string): Promise<string[]> => {
@@ -28,7 +28,7 @@ export const e2e = async (input: {
   readonly collect: boolean
 }): Promise<GateRun> => {
   // An adopted (lite) repo has no web app; the shared pre-push hook still calls this command.
-  if (harnessProfile(readJson(join(input.root, "package.json"))) === "lite") {
+  if (projectProfile(input.root) === "lite") {
     console.error("✓ e2e: skipped, a lite project has no web app")
     return { ok: true, gates: [] }
   }

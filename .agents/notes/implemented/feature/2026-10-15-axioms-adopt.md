@@ -106,8 +106,9 @@ them is two stamped jobs and one stamped Markdown file.
 - `check`'s typecheck and test gates are existence-conditioned everywhere, not only in lite repos.
   App projects always have both, and in the `app` profile doctor still fails when
   `tsconfig.base.json` goes missing, so nothing app-shaped can skip silently.
-- A project could hand-write the lite profile key to shed app checks; the diff and the key are
-  visible, and the canon already treats weakening the gates as the thing to review.
+- A project could hand-write the lite profile key to shed app checks. That risk is closed by
+  [gates a name or a line can switch off](../process/2026-12-14-close-gate-bypasses.md): on a
+  project with the app's files, the marker is a doctor finding and every app check still runs.
 
 ## Verification
 

@@ -58,10 +58,11 @@ single brew-installed binary, like actionlint.
   files.
 - CI pins 8.30.1 while Homebrew tracks latest, so rule sets can drift between the two; bumping the
   pin is the version and hashes in `cli/tools.core.ts`.
-- The CI job scans the history the runner checks out: GitHub's depth-one checkout scans the full
-  tree of HEAD as one diff, and the dry run's local clone scans every commit.
-- A false positive is silenced by fingerprint in `.gitleaksignore` or an inline `gitleaks:allow`
-  comment, never by removing the hook or the job.
+- The CI job checks out the full history (`fetch-depth: 0`), so gitleaks scans every commit, and
+  the doctor fails a secret-scan job that checks out less.
+- A false positive is silenced by fingerprint in `.gitleaksignore`, never by removing the hook or
+  the job. Inline `gitleaks:allow` comments and a repo `.gitleaks.toml` are ignored; see
+  [gates a name or a line can switch off](2026-12-14-close-gate-bypasses.md).
 - The gate stops new leaks only. A secret already in pushed history still needs rotation and a
   history rewrite; no gate repairs that.
 - The selftest's planted token is assembled at runtime (`["ghp", "…"].join("_")`), so the

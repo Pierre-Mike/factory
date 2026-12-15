@@ -361,6 +361,37 @@ const FIXTURES: ReadonlyArray<Fixture> = [
     code: 'export const f = () => console.log("x")\n',
     expect: ["noConsole"],
   },
+  // shipped code may not import a module whose name relaxes the bans
+  {
+    path: "apps/server/src/platform/wire.ts",
+    code: 'import { bunSql } from "./sql.bun"\n\nexport const s = bunSql\n',
+    expect: ["their file names relax the bans"],
+  },
+  {
+    path: `${F}/rt/rt.routes.ts`,
+    code: 'import { fixture } from "./rt.test"\n\nexport const f = fixture\n',
+    expect: ["their file names relax the bans"],
+  },
+  {
+    path: `${F}/rc/rc.core.ts`,
+    code: 'import { bunSql } from "../../platform/sql.bun"\n\nexport const s = bunSql\n',
+    expect: ["their file names relax the bans"],
+  },
+  {
+    path: "apps/server/src/platform/test-app.bun.ts",
+    code: 'import { bunSql } from "./sql.bun"\n\nexport const s = bunSql\n',
+    expect: [],
+  },
+  {
+    path: "apps/server/src/platform/wire.test.ts",
+    code: 'import { bunSql } from "./sql.bun"\n\nexport const s = bunSql\n',
+    expect: [],
+  },
+  {
+    path: "apps/server/smoke/helpers.ts",
+    code: 'import { bunSql } from "../src/platform/sql.bun"\n\nexport const s = bunSql\n',
+    expect: [],
+  },
 ]
 
 let dir = ""
