@@ -37,6 +37,13 @@ the dev arguments, and `cli/commands/devserver.ts` picks free ports, applies mig
 
 - `freePorts(n)` asks the OS for `n` ports and holds them all until every one is chosen, so they
   differ.
+- `smoke` and `e2e` pick their ports inside the "wrangler dev" phase, right before wrangler binds
+  them, through `startHealthyWrangler`. They used to pick when the command started, so the ports
+  sat released through the web build, the browser install and the migrations. On 2026-12-15 a CI
+  selftest lost its port in that gap and failed with "Address already in use".
+- A free port can still be taken in the moment between the pick and the bind. When wrangler exits
+  with "Address already in use" before `/api/health` answers, it is started again on fresh ports,
+  up to three starts in all (`retryStart`). Any other early exit fails at once, as before.
 - Each wrangler gets its own `--inspector-port`. Without it, two servers that start at the same
   moment both find the default 9229 free and one fails with "Address already in use".
 - Every server runs in its own process group. Stopping it sends SIGINT to the group, SIGKILL after
@@ -59,6 +66,11 @@ Its port now comes from `freePorts` instead of a random pick between 8800 and 89
 - **Build the web app before dev starts.** It costs a build on every start to serve files that
   vite already serves in development; an empty `dist` folder is enough for wrangler.
 
+- **Hold the listening socket and hand it to wrangler.** That would close the gap for good, but
+  wrangler takes a port number, not an open socket.
+- **Retry on any early exit.** A worker that fails to boot would be started three times and print
+  its error three times, for a failure a second start cannot fix.
+
 ## Consequences
 
 - Parallel agents, worktrees and CI each run `bun run dev --port 0 --persist-to <dir>` and read
@@ -72,9 +84,13 @@ Its port now comes from `freePorts` instead of a random pick between 8800 and 89
 
 ## Verification
 
-- `bun test cli/devserver.core.test.ts`: argument parsing (every port from 0 to 65535 with
+- `bun test cli/devserver.core.test.ts`: the retry decision (port taken, another failure, a server
+  still running, the last attempt), argument parsing (every port from 0 to 65535 with
   fast-check, bad ports, missing values, repeated flags), the port plan, and the wrangler
   commands.
+- `bun test tests/devserver.test.ts`: a fake `wrangler` fails with "Address already in use" on its
+  first start, and the helper comes up healthy on a second pair of ports; when every start fails,
+  it stops after three and reports the failure.
 - `bun run selftest`: two `axioms dev --port 0 --persist-to <tmp>` runs start at once in one
   project. Each answers `/api/health` and `/api/widgets?id=abc` (a row only the migration
   inserts) on its own URL, and after SIGTERM no process from either tree is still running.
