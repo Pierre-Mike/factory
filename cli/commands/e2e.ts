@@ -9,10 +9,9 @@
 import { mkdtemp, readdir, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { localUrl } from "../devserver.core"
 import { BROWSER_INSTALL_CMD, E2E_DIR, e2eTestCmd, e2eTestFiles } from "../e2e.core"
 import { run } from "../shell"
-import { applyMigrations, freePorts, type Service, startWrangler, waitForHealth } from "./devserver"
+import { applyMigrations, type Service, startHealthyWrangler } from "./devserver"
 import { projectProfile } from "./doctor"
 import { failedNames, type Gate, type GateRun, runGates } from "./gates"
 
@@ -35,8 +34,7 @@ export const e2e = async (input: {
   }
   const server = join(input.root, "apps", "server")
   const web = join(input.root, "apps", "web")
-  const [port = 0, inspectorPort = 0] = freePorts(2)
-  const url = localUrl(port)
+  let url = ""
   let persistTo: string | undefined
   let dev: Service | undefined
   let tests: string[] = []
@@ -71,16 +69,11 @@ export const e2e = async (input: {
     [
       "wrangler dev",
       async (sink) => {
-        console.error(`wrangler dev on ${url}, D1 state in ${persistTo}`)
-        dev = startWrangler({ server, port, inspectorPort, persistTo, output: sink ?? "quiet" })
-        const proc = dev.proc
-        if (await waitForHealth({ url, alive: () => proc.exitCode === null })) return true
-        console.error(
-          proc.exitCode === null
-            ? "✖ e2e: /api/health never answered 200 within 60s"
-            : `✖ e2e: wrangler dev exited (code ${proc.exitCode}) before /api/health answered`,
-        )
-        return false
+        console.error(`D1 state in ${persistTo}`)
+        const started = await startHealthyWrangler({ command: "e2e", server, persistTo, sink })
+        dev = started.service
+        url = started.url
+        return started.healthy
       },
     ],
     [

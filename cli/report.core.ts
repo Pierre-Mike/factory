@@ -5,7 +5,7 @@
  * logs or trusting a worker's account of its own run. The exit code still fails the command.
  */
 
-export const REPORT_USAGE = "usage: axioms <check|smoke> [--json] [--report <path>]"
+export const REPORT_USAGE = "usage: axioms <check|smoke|e2e> [--json] [--report <path>]"
 
 export interface ReportFlags {
   readonly ok: true

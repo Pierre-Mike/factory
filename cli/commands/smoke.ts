@@ -9,10 +9,9 @@
  */
 import { rm } from "node:fs/promises"
 import { join } from "node:path"
-import { localUrl } from "../devserver.core"
 import { run } from "../shell"
 import { behavior } from "./behavior"
-import { applyMigrations, freePorts, type Service, startWrangler, waitForHealth } from "./devserver"
+import { applyMigrations, type Service, startHealthyWrangler } from "./devserver"
 import { failedNames, type Gate, type GateRun, runGates } from "./gates"
 
 const PERSIST = ".wrangler/smoke"
@@ -22,8 +21,7 @@ export const smoke = async (input: {
   readonly collect: boolean
 }): Promise<GateRun> => {
   const server = join(input.root, "apps", "server")
-  const [port = 0, inspectorPort = 0] = freePorts(2)
-  const url = localUrl(port)
+  let url = ""
   let dev: Service | undefined
 
   const gates: ReadonlyArray<Gate> = [
@@ -46,22 +44,15 @@ export const smoke = async (input: {
     [
       "wrangler dev",
       async (sink) => {
-        console.error(`wrangler dev on ${url}`)
-        dev = startWrangler({
+        const started = await startHealthyWrangler({
+          command: "smoke",
           server,
-          port,
-          inspectorPort,
           persistTo: PERSIST,
-          output: sink ?? "quiet",
+          sink,
         })
-        const proc = dev.proc
-        if (await waitForHealth({ url, alive: () => proc.exitCode === null })) return true
-        console.error(
-          proc.exitCode === null
-            ? "✖ smoke: /api/health never answered 200 within 60s"
-            : `✖ smoke: wrangler dev exited (code ${proc.exitCode}) before /api/health answered`,
-        )
-        return false
+        dev = started.service
+        url = started.url
+        return started.healthy
       },
     ],
     [

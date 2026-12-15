@@ -81,6 +81,24 @@ export const wranglerDevCmd = (input: {
   "ENVIRONMENT:development",
 ]
 
+/** How many times `smoke` and `e2e` start wrangler dev before they report the port as taken. */
+export const WRANGLER_ATTEMPTS = 3
+
+/** What wrangler prints when another process took its port between our pick and its bind. */
+const PORT_TAKEN = "Address already in use"
+
+/**
+ * A free port is released before wrangler binds it, so another process can take it in between.
+ * Only that failure is worth a second start on fresh ports: a worker that fails to boot for any
+ * other reason fails the same way again, and a server still running has not lost its port.
+ */
+export const retryStart = (input: {
+  readonly attempt: number
+  readonly exited: boolean
+  readonly output: string
+}): boolean =>
+  input.exited && input.attempt < WRANGLER_ATTEMPTS && input.output.includes(PORT_TAKEN)
+
 export const migrationsCmd = (input: { readonly persistTo: string | undefined }): string[] => [
   "bunx",
   "wrangler",
