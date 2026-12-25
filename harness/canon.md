@@ -75,11 +75,12 @@ shared/                        # effect Schema contracts used by server and web
     refuses the body with a 4xx `ApiErrorBody` envelope, or takes no body and ignores it.
   - A 1 MB body gets a 4xx envelope. `api.ts` caps bodies at `MAX_BODY_BYTES`.
   - No response body carries a stack frame or SQL.
-  - Decode bodies with `jsonBody(schema)`, never a raw `c.req.json()`.
   - Once any write route answers 401 or 403 without a session, every write route must. Each checks
     the session before it reads the body.
   - List a route that needs no session (a login) in `apps/server/public-routes.json` as
     `"<METHOD> <path>": "<Agent Note path>"`. That note names the route and says why.
+
+  To meet them, decode bodies with `jsonBody(schema)`, never a raw `c.req.json()`.
 - Shared Schema contracts live in `shared/src`. The web client decodes every response with them,
   and excess fields are rejected.
 - Define `queryOptions` once. The route loader calls `ensureQueryData`, the component calls
