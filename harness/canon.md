@@ -35,10 +35,11 @@ shared/                        # effect Schema contracts used by server and web
   a typed error. A bare `yield* core(...)` does not typecheck in Effect 4, so `tsc` catches a
   missing lift.
 - A route that takes a JSON body decodes it at the edge with `jsonBody(schema)` from
-  `platform/validate.ts`, where `schema` is the body's contract. A body that does not match answers
-  the 400 `InvalidBody` envelope before the handler runs, and the handler reads the decoded body
-  with `c.req.valid("json")`. `jsonBody` is a Hono validator, so `hc<AppType>` types the body and
-  the web app calls `api.<x>[":id"].$post({ param, json })`.
+  `platform/validate.ts`, where `schema` is the body's contract. If the body does not match,
+  the route answers 400 with the `InvalidBody` envelope and the handler does not run. If it
+  matches, the handler reads the decoded body with `c.req.valid("json")`. `jsonBody` is a Hono
+  validator, so `hc<AppType>` types the body and the web app calls
+  `api.<x>[":id"].$post({ param, json })`.
 
 ## Rules (each one is enforced by a tool)
 
@@ -68,15 +69,17 @@ shared/                        # effect Schema contracts used by server and web
   A Hono `HTTPException` (malformed JSON, `bodyLimit`, the auth middleware) keeps its 400, 401,
   403 or 413 status with the tag `TAG_BY_HTTP_EXCEPTION_STATUS` gives it; any other thrown error
   is a redacted 500. `platform/http.test.ts` pins both.
-- No write route (`POST`, `PUT`, `PATCH`, `DELETE`) answers a malformed JSON body with a 5xx: it
-  refuses it with a 4xx `ApiErrorBody` envelope, or takes no body and ignores it. A 1 MB body
-  gets a 4xx envelope, and no response body carries a stack frame or SQL.
-  `api.ts` caps bodies at `MAX_BODY_BYTES`; decode bodies with `jsonBody(schema)`, never a raw
-  `c.req.json()`. Once any write route answers 401 or 403 without a session, every write route
-  must, checking the session before it reads the body. A route that needs no session (a login) is
-  listed in `apps/server/public-routes.json` as `"<METHOD> <path>": "<Agent Note path>"`, and that
-  note names the route and says why. The `behavior` gate of `axioms smoke` probes every route
-  `buildApp` mounts and enforces all of this.
+- The `behavior` gate of `axioms smoke` probes every route `buildApp` mounts and enforces these
+  rules:
+  - No write route (`POST`, `PUT`, `PATCH`, `DELETE`) answers a malformed JSON body with a 5xx. It
+    refuses the body with a 4xx `ApiErrorBody` envelope, or takes no body and ignores it.
+  - A 1 MB body gets a 4xx envelope. `api.ts` caps bodies at `MAX_BODY_BYTES`.
+  - No response body carries a stack frame or SQL.
+  - Decode bodies with `jsonBody(schema)`, never a raw `c.req.json()`.
+  - Once any write route answers 401 or 403 without a session, every write route must. Each checks
+    the session before it reads the body.
+  - List a route that needs no session (a login) in `apps/server/public-routes.json` as
+    `"<METHOD> <path>": "<Agent Note path>"`. That note names the route and says why.
 - Shared Schema contracts live in `shared/src`. The web client decodes every response with them,
   and excess fields are rejected.
 - Define `queryOptions` once. The route loader calls `ensureQueryData`, the component calls
@@ -112,11 +115,12 @@ shared/                        # effect Schema contracts used by server and web
   templates, so construct the body from the file. The `axioms pr-body` gate in CI fails a PR whose
   body is missing a section or leaves one empty, and `axioms doctor` fails a ci.yml that drops
   the gate.
-- Gate evidence is harness-written, never self-reported: `axioms check --json` and
-  `axioms smoke --json` print one JSON document on stdout (per gate: name, pass, duration, first
-  error lines, or the reason a gate skipped itself; plus the overall verdict and counts) and still
-  exit non-zero on failure; `--report <path>` writes the same document to a file. A program or
-  agent reads that report instead of scraping logs or trusting a worker's account of its own run.
+- The harness writes gate evidence. Agents never report their own. `axioms check --json` and
+  `axioms smoke --json` each print one JSON document on stdout and still exit non-zero on failure.
+  For each gate it gives the name, pass, duration, and first error lines, or the reason the gate
+  skipped itself. It also gives the overall verdict and counts. `--report <path>` writes the same
+  document to a file. A program or agent reads that report instead of scraping logs or trusting a
+  worker's account of its own run.
 - The harness is pinned to a released tag (`github:Pierre-Mike/factory#vX.Y.Z`), never a local
   path, because a CI runner cannot install a path that only exists on one machine. `axioms doctor`
   also rejects the `git+ssh` spec and the `harness-access` CI step from the private-repo releases,
